@@ -1,0 +1,14 @@
+<section id="connect">
+  <!--LOGO-->
+  <h1>降智自定义检测</h1>
+  <p>用 Ciallo 或自定义题目比较 Codex 账号的回复。</p>
+  <form id="login">
+    <label for="management">CPA 管理密钥</label>
+    <input required type="password" id="management" autocomplete="off" placeholder="请输入管理面板使用的密钥">
+    <label class="remember"><input type="checkbox" id="remember" aria-describedby="rememberInfo">在此标签页记住登录</label>
+    <small id="rememberInfo">勾选后，管理密钥会以明文暂存在当前标签页，同源页面和插件可读取。请仅在可信环境使用。</small>
+    <div id="loginError" role="alert"></div>
+    <button type="submit">进入检测面板</button>
+  </form>
+  <small>进入面板只读取状态。点击测试才会发送模型请求。</small>
+</section>

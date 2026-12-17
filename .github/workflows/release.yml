@@ -1,0 +1,137 @@
+name: Build CPA plugin
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: 检查版本标签
+        if: github.event_name == 'push'
+        run: python3 scripts/release.py check-tag --tag "$GITHUB_REF_NAME"
+      - name: 检查插件和登录流程
+        run: |
+          go vet -tags cshared ./...
+          go test -race ./...
+          for file in internal/plugin/web/*.js; do node --check "$file"; done
+          node --test scripts/*.test.cjs
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin_arm64, runner: macos-15 }
+          - { target: darwin_amd64, runner: macos-15-intel }
+          - { target: linux_arm64, runner: ubuntu-24.04-arm, image: quay.io/pypa/manylinux2014_aarch64 }
+          - { target: linux_amd64, runner: ubuntu-24.04, image: quay.io/pypa/manylinux2014_x86_64 }
+          - { target: windows_amd64, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.x'
+          cache: false
+      # 沿用宿主的 Go 版本，在对应架构的 manylinux2014 中链接 glibc 2.17。
+      - name: 构建 Linux 动态库并打包
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/src" -w /src -v "$(go env GOROOT):/opt/go:ro" \
+            -e HOME=/tmp -e GOROOT=/opt/go -e GITHUB_ACTIONS -e GITHUB_REPOSITORY \
+            "${{ matrix.image }}" /bin/bash -ec \
+            "export PATH=/opt/go/bin:/opt/python/cp312-cp312/bin:\$PATH && python3 scripts/release.py package --target ${{ matrix.target }}"
+      # 保留 setup-go 的 PATH，让 Windows 版 Go 使用同一架构的 UCRT64 编译器。
+      - name: 安装 Windows 原生工具链
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-python
+      - name: 构建 Windows 动态库并打包
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          CC: gcc
+        run: python3 scripts/release.py package --target "${{ matrix.target }}"
+      - name: 构建 macOS 动态库并打包
+        if: runner.os == 'macOS'
+        run: python3 scripts/release.py package --target "${{ matrix.target }}"
+      - name: 在临时目录验证安装和库文件内容
+        if: runner.os != 'Windows'
+        run: |
+          sh install.sh --offline dist --plugins-dir "$RUNNER_TEMP/plugins"
+          for file in "$RUNNER_TEMP"/plugins/*/*/cpa-codex-custom-eval-v*.*; do
+            cmp "build/$(basename "$file")" "$file"
+          done
+      - name: 验证 Windows 离线安装
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./install.ps1 -Offline dist -PluginsDir "$env:RUNNER_TEMP/plugins"
+          $built = Get-FileHash -Path 'build/*.dll' -Algorithm SHA256
+          $installed = Get-FileHash -Path "$env:RUNNER_TEMP/plugins/windows/amd64/*.dll" -Algorithm SHA256
+          if (!$installed -or $built.Hash -ne $installed.Hash) { throw 'DLL 校验失败' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*_${{ matrix.target }}.zip
+          if-no-files-found: error
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          path: dist
+          merge-multiple: true
+      - run: python3 scripts/release.py checksums
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-assets
+          path: dist/
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: assemble
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-assets
+          path: dist
+      - name: 核对 SHA-256 并创建草稿
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check checksums.txt
+          gh release create "$GITHUB_REF_NAME" ./*.zip checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "降智自定义检测 $GITHUB_REF_NAME" --generate-notes

@@ -1,0 +1,16 @@
+.DS_Store
+/build/
+/dist/
+/plugins/
+/data/
+/auths/
+/logs/
+.env
+.env.*
+config.yaml
+config.yml
+*.log
+*.dylib
+*.so
+*.dll
+__pycache__/

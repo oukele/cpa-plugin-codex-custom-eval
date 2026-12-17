@@ -1,0 +1,14 @@
+#connect { max-width:440px; margin:clamp(20px,10vh,112px) auto; padding:32px; background:var(--card); border:1px solid var(--line); border-radius:18px; }
+#connect > svg { width:46px; height:46px; }
+#connect h1 { margin:14px 0 6px; font-size:23px; }
+#connect p,#connect small { color:var(--muted); margin:0; }
+#connect form { margin:24px 0 14px; }
+#connect label { font-weight:600; }
+#management,#connect button { width:100%; margin-top:8px; border-radius:9px; height:42px;padding:0 11px; font:inherit; }
+#management { color:var(--text); background:var(--bg); border:1px solid var(--line); }
+#connect button { background:var(--accent); color:var(--on-accent); border:none; font-weight:600; cursor:pointer; }
+#connect button:disabled { opacity:.6; }
+#connect .remember { display:flex; align-items:center; gap:8px; margin:15px 0 4px; font-weight:500; cursor:pointer; }
+#remember { margin:0; accent-color:var(--accent); }
+#rememberInfo { display:block; line-height:1.5; }
+#loginError { color:var(--fail); margin:8px 0; }

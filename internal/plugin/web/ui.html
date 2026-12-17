@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>降智自定义检测</title>
+  <!--CSS-->
+</head>
+<body>
+  <!--LOGIN-->
+  <main id="app" hidden>
+    <header class="line">
+      <h1><!--LOGO-->降智自定义检测</h1>
+      <div class="tools">
+        <button id="clearReplies" class="ghost" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>清空回复</button>
+        <button id="refresh" class="ghost" title="刷新账号、模型、题库和任务进度，保留本页回复"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-2 8m2-14v6h-6"/></svg>刷新状态</button>
+        <button id="logout" class="ghost" title="清除本标签页的插件登录信息并退出，已发起的批次会继续运行">退出插件</button>
+      </div>
+    </header>
+    <div id="notice" role="alert" hidden></div>
+    <section class="box setup" aria-label="检测设置">
+      <div class="line question-line">
+        <div class="tools">
+          <label for="question">检测题目</label>
+          <input id="question" aria-label="检测题目" placeholder="搜索或选择题目">
+        </div>
+        <div class="tools">
+          <button class="link" id="add">＋ 新增</button>
+          <button class="link" id="edit">编辑</button>
+          <button class="link danger" id="remove">删除</button>
+        </div>
+      </div>
+      <details id="preview">
+        <summary>查看提示词</summary>
+        <div class="answer"><pre id="prompt"></pre><button class="copy" id="copyPrompt">复制</button></div>
+      </details>
+      <div class="settings">
+        <div class="field">
+          <label for="model">模型</label>
+          <input id="model" aria-label="模型" placeholder="搜索或选择模型">
+        </div>
+        <div class="field">
+          <label for="mode">请求模式</label>
+          <input id="mode" aria-label="请求模式" aria-describedby="modeHint">
+        </div>
+        <div class="field">
+          <label for="effort">推理强度</label>
+          <input id="effort" aria-label="推理强度" placeholder="搜索或选择强度">
+        </div>
+        <div class="field">
+          <label for="runs">每账号次数</label>
+          <input id="runs" type="number" min="1" max="10" step="1" required aria-describedby="runsHint">
+        </div>
+        <div class="field">
+          <label for="concurrency">并发账号数</label>
+          <input id="concurrency" type="number" min="1" max="10" step="1" required
+                 title="同时检测的账号数（1–10），同一账号按次数顺序执行" aria-describedby="estimate">
+        </div>
+        <button class="primary" id="run" disabled>测试所选</button>
+        <button class="danger" id="stop" hidden>停止检测</button>
+      </div>
+      <div class="line info"><span id="runsHint"></span><span id="estimate"></span></div>
+      <dl id="modeHint" aria-label="请求模式对比">
+        <div data-mode="light">
+          <dt><strong>轻量模式</strong><span>输入 Token 较少</span><small>当前选择</small></dt>
+          <dd>只发送题目和简短的系统指令，适合快速问答和批量初筛。</dd>
+        </div>
+        <div data-mode="codex">
+          <dt><strong>Codex 模式</strong><span>输入 Token 较多</span><small>当前选择</small></dt>
+          <dd>随题目发送 Codex CLI 指令、工具定义和模拟工作环境，适合对比编程场景。插件不会执行工具。</dd>
+        </div>
+      </dl>
+      <p class="danger" id="problem" role="status" hidden></p>
+      <div id="progressBox" hidden>
+        <div class="line"><span id="progressLabel" role="status"></span><span id="progressCount"></span></div>
+        <progress id="progress" max="1" value="0"></progress>
+      </div>
+      <p class="danger" id="jobError" role="alert" hidden></p>
+    </section>
+    <section class="box list" aria-labelledby="accountsTitle">
+      <div class="line filters">
+        <h2 id="accountsTitle">Codex 账号 <span id="counts"></span></h2>
+        <div class="tools">
+          <input type="search" id="search" placeholder="搜索账号" aria-label="搜索账号">
+          <input id="scope" aria-label="筛选账号" placeholder="筛选账号">
+          <button class="link" id="clear">清空选择</button>
+        </div>
+      </div>
+      <div class="line batch" id="batchInfo" hidden>
+        <details id="sent"><summary id="context"></summary><pre id="sentPrompt"></pre></details>
+        <div class="tools">
+          <button id="viewBatch" class="link">查看本次账号</button>
+          <button id="openResults" class="ghost" aria-haspopup="dialog" aria-controls="results">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="16" rx="2"/></svg>
+            查看结果
+          </button>
+        </div>
+      </div>
+      <div class="row-head grid">
+        <label class="row-title"><input type="checkbox" id="all" aria-label="选择当前列表可测试账号">账号</label>
+        <span>本次进度</span><span>操作</span>
+      </div>
+      <div id="accounts"></div>
+      <p id="empty" hidden></p>
+    </section>
+    <footer>仅在本页显示回复。新一批测试开始或重新加载页面后清空。<span>v<!--VERSION--></span></footer>
+    <button id="resultDock" aria-haspopup="dialog" aria-controls="results" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="16" rx="2"/></svg>
+      测试结果 <span id="dockProgress"></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+    </button>
+    <dialog id="results" aria-labelledby="resultTitle">
+      <div class="result-head">
+        <div class="line">
+          <h2 id="resultTitle"><!--LOGO-->测试结果 <span id="resultCount"></span></h2>
+          <div class="tools">
+            <button id="minimizeResults" title="最小化" aria-label="最小化" autofocus>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+            </button>
+            <button id="maximizeResults" title="最大化" aria-label="最大化" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>
+            </button>
+            <button id="dismissResults" title="关闭，保留本次回复" aria-label="关闭结果">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="line result-settings">
+          <span id="resultContext"></span>
+          <button id="filterMarks" aria-pressed="false" disabled>仅看标记 <span id="markCount">0</span></button>
+        </div>
+        <div id="resultWarning" role="alert" class="danger" hidden></div>
+      </div>
+      <div id="resultCards" aria-label="账号回复"></div>
+      <div class="line result-foot">
+        <div class="result-progress">
+          <span id="resultStatus" role="status"></span>
+          <progress id="resultProgress" aria-label="本批检测进度"></progress>
+        </div>
+        <div class="tools">
+          <button id="resultRetry" hidden>刷新状态</button>
+          <button id="resultStop" class="danger">停止检测</button>
+          <button id="closeResults" class="primary" title="保留本批回复，可从「查看结果」重新打开">关闭</button>
+        </div>
+      </div>
+    </dialog>
+    <template id="resultCard">
+      <article class="result-card">
+        <div class="card-identity">
+          <strong></strong>
+          <button class="mark" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4-6 4z"/></svg>
+          </button>
+        </div>
+      </article>
+    </template>
+    <template id="resultAttempt">
+      <section class="result-attempt">
+        <div class="attempt-heading"><strong></strong><span class="attempt-status"></span></div>
+        <pre hidden></pre>
+        <div class="attempt-metrics" hidden><span></span><time></time></div>
+      </section>
+    </template>
+    <dialog id="editor" aria-labelledby="editTitle">
+      <form id="form">
+        <h2 id="editTitle"></h2>
+        <label>题目名称<input name="name" required autocomplete="off"></label>
+        <label>提示词<textarea name="prompt" rows="4" required></textarea></label>
+        <label>每账号默认次数<input name="repeat" type="number" required min="1" max="10" step="1"></label>
+        <p class="danger" id="formError" role="alert"></p>
+        <div class="tools end">
+          <button type="button" id="cancelEdit">取消</button>
+          <button type="submit" class="primary" id="save">保存题目</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="confirmDialog" aria-labelledby="confirmTitle">
+      <h2 id="confirmTitle">删除题目</h2>
+      <p id="confirmMessage"></p>
+      <div class="tools end">
+        <button id="cancelRemove">取消</button>
+        <button class="danger" id="confirmRemove">确认删除</button>
+      </div>
+    </dialog>
+  </main>
+  <!--JS-->
+</body>
+</html>
