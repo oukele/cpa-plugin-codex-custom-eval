@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -46,22 +47,37 @@ func (q question) validate() error {
 	return nil
 }
 
+// CPA 将动态库复制到安装目录下的 .shadow，也可能改用无法反推安装位置的系统缓存。
+func questionFile(library string) (string, error) {
+	if dir, configured := os.LookupEnv("CPA_CODEX_CUSTOM_EVAL_DATA_DIR"); configured {
+		if !filepath.IsAbs(dir) {
+			return "", errors.New("CPA_CODEX_CUSTOM_EVAL_DATA_DIR 必须为绝对路径")
+		}
+		return filepath.Join(dir, "questions.json"), nil
+	}
+
+	shadow := filepath.Dir(library)
+	if filepath.Base(shadow) != ".shadow" {
+		return "", errors.New("无法从加载路径确定插件目录，请将 CPA_CODEX_CUSTOM_EVAL_DATA_DIR 设为可写的绝对目录")
+	}
+	// CPA 支持直接放在插件根目录，也支持按系统和架构分目录安装。
+	root, err := filepath.Abs(filepath.Dir(shadow))
+	if err != nil {
+		return "", err
+	}
+	if filepath.Base(root) == runtime.GOARCH && filepath.Base(filepath.Dir(root)) == runtime.GOOS {
+		root = filepath.Dir(filepath.Dir(root))
+	}
+	return filepath.Join(root, "data", pluginID, "questions.json"), nil
+}
+
 // 首次安装才初始化 Ciallo。题目被主动删除后，即使题库为空也保留用户的选择。
 func readState() error {
-	// 服务和容器可显式挂载题库目录。未设置时沿用原安装路径，保留已有题目。
-	dir, configured := os.LookupEnv("CPA_CODEX_CUSTOM_EVAL_DATA_DIR")
-	if configured {
-		if !filepath.IsAbs(dir) {
-			return errors.New("CPA_CODEX_CUSTOM_EVAL_DATA_DIR 必须为绝对路径")
-		}
-	} else {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		dir = filepath.Join(home, "Software", "CPA", "data")
+	path, err := questionFile(modulePath)
+	if err != nil {
+		return err
 	}
-	dataFile = filepath.Join(dir, pluginID+".json")
+	dataFile = path
 	data, err := os.ReadFile(dataFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return commitLocked(state{Revision: 1, Questions: []question{{

@@ -56,8 +56,8 @@ Windows x64 使用 64 位 PowerShell。
 
 ### 手动安装
 
-1. 按 **CPA 进程** 的系统和架构选择 ZIP。例如 Apple Silicon 原生版 CPA 对应 `cpa-codex-custom-eval_0.0.1_darwin_arm64.zip`。使用发布包时，将 ZIP 的 SHA-256 与同版本的 `checksums.txt` 核对。
-2. 解压 ZIP，将根目录的动态库重命名为 `cpa-codex-custom-eval-v<版本号>.<扩展名>`，例如 `cpa-codex-custom-eval-v0.0.1.dylib`，放进下表对应目录。目录以现有 `plugins.dir` 为起点。默认的相对路径 `plugins` 从 CPA 进程的工作目录解析。Homebrew 服务建议使用绝对路径。
+1. 按 **CPA 进程** 的系统和架构选择 ZIP。例如 Apple Silicon 原生版 CPA 对应 `cpa-codex-custom-eval_0.0.2_darwin_arm64.zip`。使用发布包时，将 ZIP 的 SHA-256 与同版本的 `checksums.txt` 核对。
+2. 解压 ZIP，将根目录的动态库重命名为 `cpa-codex-custom-eval-v<版本号>.<扩展名>`，例如 `cpa-codex-custom-eval-v0.0.2.dylib`，放进下表对应目录。目录以现有 `plugins.dir` 为起点。默认的相对路径 `plugins` 从 CPA 进程的工作目录解析。Homebrew 服务建议使用绝对路径。
 3. 合并下方配置。保留原有插件条目和目录设置。若已启用插件功能，可在管理面板中直接启用本插件。
 4. 刷新管理面板，打开「降智自定义检测」。若面板尚未加载插件，重启 CPA 并检查插件加载日志。
 
@@ -121,7 +121,13 @@ plugins:
 - 关闭或重新加载页面后，已发起的批次仍会继续，原页面的回复无法恢复。
 - 插件只将题库和修订号写入题库文件。回复仅在发起检测的页面展示。插件在内存中临时传递回复，页面确认接收后释放。如果页面已关闭或断网，剩余回复会在批次结束两分钟后或下一批开始时释放。
 
-题库默认位于运行 CPA 的用户主目录下的 `Software/CPA/data/cpa-codex-custom-eval.json`。服务或容器可通过进程环境变量 `CPA_CODEX_CUSTOM_EVAL_DATA_DIR` 指定可写的绝对目录。迁移时先停用插件，将已有的 JSON 复制到新目录，再用新环境变量启动 CPA。首次启动时若文件不存在，会创建包含「Ciallo 问候」的题库。
+### 题库位置
+
+题库默认保存在 `<plugins.dir>/data/cpa-codex-custom-eval/questions.json`。插件从 CPA 加载动态库的 `.shadow` 目录定位插件根目录。更换插件版本或平台时，只要根目录不变，就会继续使用同一份题库。
+
+首次启用时，若目标文件不存在，插件会创建只含「Ciallo 问候」的题库。v0.0.2 不读取、迁移或删除旧版题库。
+
+容器挂载或只读安装可为 CPA 进程设置环境变量 `CPA_CODEX_CUSTOM_EVAL_DATA_DIR`，指定可写的绝对目录。设置后，题库保存在该目录下的 `questions.json`。如果 CPA 从系统临时缓存加载动态库，插件无法定位安装目录，会提示设置此变量。
 
 ## 开发与打包
 
@@ -158,9 +164,9 @@ node --test scripts/login.test.cjs
 python3 scripts/release.py prepare --repo OWNER/cpa-plugin-codex-custom-eval
 ```
 
-1. 在 `internal/plugin/plugin.go` 更新 `pluginVersion`，例如 `0.0.1`。页面版本、动态库和压缩包名称均从这里读取。
+1. 在 `internal/plugin/plugin.go` 更新 `pluginVersion`，例如 `0.0.2`。页面版本、动态库和压缩包名称均从这里读取。
 2. 在 GitHub Actions 手动运行 **Build CPA plugin**，下载 `release-assets`，核对五个 ZIP 和 `checksums.txt`。手动运行仅生成工作流产物。
-3. 准备发布时，为待发布的提交推送对应版本标签，例如 `v0.0.1`。工作流检查版本、运行测试、打包并创建 [GitHub Release 草稿](https://cli.github.com/manual/gh_release_create)。核对附件和说明后，维护者在 GitHub 手动发布。
+3. 准备发布时，为待发布的提交推送对应版本标签，例如 `v0.0.2`。工作流检查版本、运行测试、打包并创建 [GitHub Release 草稿](https://cli.github.com/manual/gh_release_create)。核对附件和说明后，维护者在 GitHub 手动发布。
 
 ### 接入 CPA 商店
 

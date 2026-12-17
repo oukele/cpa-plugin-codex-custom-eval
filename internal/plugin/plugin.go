@@ -10,7 +10,7 @@ import (
 
 const (
 	pluginID      = "cpa-codex-custom-eval"
-	pluginVersion = "0.0.1"
+	pluginVersion = "0.0.2"
 	ABIVersion    = 1
 	// rpcSchemaVersion is the version of CPA's plugin RPC contract, not of the state file.
 	rpcSchemaVersion = 6
@@ -22,11 +22,13 @@ const (
 var (
 	author     = "cpa-codex-custom-eval contributors"
 	repository = "local:" + pluginID
+	modulePath string
 	hostCall   func(method string, payload any) (json.RawMessage, error)
 )
 
-func SetHostCall(call func(string, any) (json.RawMessage, error)) {
+func SetHost(call func(string, any) (json.RawMessage, error), path string) {
 	hostCall = call
+	modulePath = path
 }
 
 type Envelope struct {

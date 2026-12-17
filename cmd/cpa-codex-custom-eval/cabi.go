@@ -73,7 +73,7 @@ func cliproxy_plugin_init(host *C.cliproxy_host_api, api *C.cliproxy_plugin_api)
 		return 1
 	}
 	C.store_host_api(host)
-	plugin.SetHostCall(callHost)
+	plugin.SetHost(callHost, libraryPath())
 	api.abi_version = C.uint32_t(plugin.ABIVersion)
 	api.call = C.cliproxy_plugin_call_fn(C.cliproxyPluginCall)
 	api.free_buffer = C.cliproxy_plugin_free_fn(C.cliproxyPluginFree)
