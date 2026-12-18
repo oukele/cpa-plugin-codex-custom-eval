@@ -11,17 +11,28 @@ param(
 
     [Parameter(Mandatory, ParameterSetName = 'Local')]
     [ValidateNotNullOrEmpty()]
-    [string] $Offline
+    [string] $Offline,
+
+    [ValidateSet('amd64', 'arm64')]
+    [string] $Arch
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-if ($env:OS -ne 'Windows_NT' -or $env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
-    throw '请在 Windows x64 的 64 位 PowerShell 中执行此脚本。'
+if ($env:OS -ne 'Windows_NT') {
+    throw '请在 Windows 上执行此脚本。'
 }
+# 默认沿用 PowerShell 进程架构。在 ARM64 上运行 x64 版 CPA 时可显式指定 -Arch amd64。
+if (-not $Arch) {
+    if ($env:PROCESSOR_ARCHITECTURE -notin @('AMD64', 'ARM64')) {
+        throw '无法确定目标架构，请根据 CPA 进程指定 -Arch amd64 或 -Arch arm64。'
+    }
+    $Arch = $env:PROCESSOR_ARCHITECTURE
+}
+$Arch = $Arch.ToLowerInvariant()
 $id = 'cpa-codex-custom-eval'
 $plugins = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PluginsDir)
-$dir = [IO.Path]::Combine($plugins, 'windows', 'amd64')
+$dir = [IO.Path]::Combine($plugins, 'windows', $Arch)
 
 # 保留旧库，让升级者先停用插件并将旧库移出平台目录。
 if (Test-Path -LiteralPath $dir) {
@@ -50,11 +61,11 @@ function Copy-ReleaseAsset([string] $Name, [string] $ReleasePath) {
 [void] [IO.Directory]::CreateDirectory($tmp)
 try {
     Copy-ReleaseAsset 'checksums.txt' 'latest/download'
-    # 从唯一的 Windows x64 条目得到版本，确保 ZIP 与校验清单来自同一版本。
-    $pattern = '^([a-f0-9]{64})\s+(cpa-codex-custom-eval_(\d+\.\d+\.\d+)_windows_amd64\.zip)$'
+    # 只匹配目标架构，从校验清单锁定对应的发行版本。
+    $pattern = '^([a-f0-9]{64})\s+(cpa-codex-custom-eval_(\d+\.\d+\.\d+)_windows_' + $Arch + '\.zip)$'
     $lines = @(Select-String -LiteralPath (Join-Path $tmp 'checksums.txt') -Pattern $pattern)
     if ($lines.Count -ne 1) {
-        throw 'checksums.txt 必须包含唯一的 Windows x64 安装包。'
+        throw "checksums.txt 必须包含唯一的 windows_$Arch 安装包。"
     }
     $groups = $lines[0].Matches[0].Groups
     $expected = $groups[1].Value
@@ -79,6 +90,18 @@ try {
         [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $stage, $false)
     } finally {
         $zip.Dispose()
+    }
+    # 两个平台的 DLL 同名。安装前读取 PE 文件头的 Machine 字段，避免安装打包时放错的库。
+    $machine = @{amd64 = 0x8664; arm64 = 0xAA64}
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($stage))
+    try {
+        $reader.BaseStream.Position = 0x3C
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x00004550 -or $reader.ReadUInt16() -ne $machine[$Arch]) {
+            throw "安装包中的 DLL 与 windows_$Arch 架构不符。"
+        }
+    } finally {
+        $reader.Dispose()
     }
     $target = Join-Path $dir "$id-v$version.dll"
     [IO.File]::Move($stage, $target)

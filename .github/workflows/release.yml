@@ -41,6 +41,7 @@ jobs:
           - { target: linux_arm64, runner: ubuntu-24.04-arm, image: quay.io/pypa/manylinux2014_aarch64 }
           - { target: linux_amd64, runner: ubuntu-24.04, image: quay.io/pypa/manylinux2014_x86_64 }
           - { target: windows_amd64, runner: windows-2025 }
+          - { target: windows_arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -60,19 +61,35 @@ jobs:
             "${{ matrix.image }}" /bin/bash -ec \
             "export PATH=/opt/go/bin:/opt/python/cp312-cp312/bin:\$PATH && python3 scripts/release.py package --target ${{ matrix.target }}"
       # 保留 setup-go 的 PATH，让 Windows 版 Go 使用同一架构的 UCRT64 编译器。
-      - name: 安装 Windows 原生工具链
-        if: runner.os == 'Windows'
+      - name: 安装 Windows x64 工具链
+        if: matrix.target == 'windows_amd64'
         uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: UCRT64
           path-type: inherit
           install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-python
-      - name: 构建 Windows 动态库并打包
-        if: runner.os == 'Windows'
+      - name: 构建 Windows x64 动态库并打包
+        if: matrix.target == 'windows_amd64'
         shell: msys2 {0}
         env:
           CC: gcc
         run: python3 scripts/release.py package --target "${{ matrix.target }}"
+      # ARM64 的 c-shared 构建需要支持 Windows GNU ABI 的 C 编译器。
+      - name: 使用 LLVM-MinGW 构建 Windows ARM64 动态库并打包
+        if: matrix.target == 'windows_arm64'
+        shell: pwsh
+        env:
+          CC: aarch64-w64-mingw32-clang
+        run: |
+          $toolchain = 'llvm-mingw-20261215-ucrt-aarch64'
+          $archive = Join-Path $env:RUNNER_TEMP "$toolchain.zip"
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$toolchain.zip" -OutFile $archive
+          $expected = '229e7ee3a76c1a8a1814691508bbd1671976262f7b63b9c260aeac3bad047bc6'
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'LLVM-MinGW 校验失败' }
+          tar.exe -xf $archive -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM-MinGW 解压失败' }
+          $env:PATH = "$env:RUNNER_TEMP/$toolchain/bin;$env:PATH"
+          python scripts/release.py package --target "${{ matrix.target }}"
       - name: 构建 macOS 动态库并打包
         if: runner.os == 'macOS'
         run: python3 scripts/release.py package --target "${{ matrix.target }}"
@@ -87,9 +104,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./install.ps1 -Offline dist -PluginsDir "$env:RUNNER_TEMP/plugins"
+          $arch = '${{ matrix.target }}'.Split('_')[1]
+          ./install.ps1 -Offline dist -PluginsDir "$env:RUNNER_TEMP/plugins" -Arch $arch
           $built = Get-FileHash -Path 'build/*.dll' -Algorithm SHA256
-          $installed = Get-FileHash -Path "$env:RUNNER_TEMP/plugins/windows/amd64/*.dll" -Algorithm SHA256
+          $installed = Get-FileHash -Path "$env:RUNNER_TEMP/plugins/windows/$arch/*.dll" -Algorithm SHA256
           if (!$installed -or $built.Hash -ne $installed.Hash) { throw 'DLL 校验失败' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

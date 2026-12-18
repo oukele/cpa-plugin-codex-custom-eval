@@ -10,7 +10,7 @@ import (
 
 const (
 	pluginID      = "cpa-codex-custom-eval"
-	pluginVersion = "0.0.2"
+	pluginVersion = "0.0.3"
 	ABIVersion    = 1
 	// rpcSchemaVersion is the version of CPA's plugin RPC contract, not of the state file.
 	rpcSchemaVersion = 6

@@ -46,7 +46,7 @@ macOS 和 Linux 需要 curl、unzip、shasum 或 sha256sum。使用与 CPA 进�
 sh install.sh --repo oukele/cpa-plugin-codex-custom-eval --plugins-dir /path/to/plugins
 ```
 
-Windows x64 使用 64 位 PowerShell。
+Windows 默认使用当前 PowerShell 进程的架构。如果 CPA 与 PowerShell 架构不同，请按 CPA 进程指定 `-Arch arm64` 或 `-Arch amd64`。例如在 Windows ARM64 上运行 x64 版 CPA 时，使用 `-Arch amd64`。安装前脚本还会检查 DLL 的实际架构。
 
 ```powershell
 .\install.ps1 -Repo oukele/cpa-plugin-codex-custom-eval -PluginsDir 'C:\CPA\plugins'
@@ -56,8 +56,8 @@ Windows x64 使用 64 位 PowerShell。
 
 ### 手动安装
 
-1. 按 **CPA 进程** 的系统和架构选择 ZIP。例如 Apple Silicon 原生版 CPA 对应 `cpa-codex-custom-eval_0.0.2_darwin_arm64.zip`。使用发布包时，将 ZIP 的 SHA-256 与同版本的 `checksums.txt` 核对。
-2. 解压 ZIP，将根目录的动态库重命名为 `cpa-codex-custom-eval-v<版本号>.<扩展名>`，例如 `cpa-codex-custom-eval-v0.0.2.dylib`，放进下表对应目录。目录以现有 `plugins.dir` 为起点。默认的相对路径 `plugins` 从 CPA 进程的工作目录解析。Homebrew 服务建议使用绝对路径。
+1. 按 **CPA 进程** 的系统和架构选择 ZIP。例如 Apple Silicon 原生版 CPA 对应 `cpa-codex-custom-eval_0.0.3_darwin_arm64.zip`。使用发布包时，将 ZIP 的 SHA-256 与同版本的 `checksums.txt` 核对。
+2. 解压 ZIP，将根目录的动态库重命名为 `cpa-codex-custom-eval-v<版本号>.<扩展名>`，例如 `cpa-codex-custom-eval-v0.0.3.dylib`，放进下表对应目录。目录以现有 `plugins.dir` 为起点。默认的相对路径 `plugins` 从 CPA 进程的工作目录解析。Homebrew 服务建议使用绝对路径。
 3. 合并下方配置。保留原有插件条目和目录设置。若已启用插件功能，可在管理面板中直接启用本插件。
 4. 刷新管理面板，打开「降智自定义检测」。若面板尚未加载插件，重启 CPA 并检查插件加载日志。
 
@@ -68,6 +68,7 @@ Windows x64 使用 64 位 PowerShell。
 | Linux x64 | `linux_amd64.zip` | `linux/amd64/` | `.so` |
 | Linux ARM64 | `linux_arm64.zip` | `linux/arm64/` | `.so` |
 | Windows x64 | `windows_amd64.zip` | `windows/amd64/` | `.dll` |
+| Windows ARM64 | `windows_arm64.zip` | `windows/arm64/` | `.dll` |
 
 ```yaml
 plugins:
@@ -125,13 +126,13 @@ plugins:
 
 题库默认保存在 `<plugins.dir>/data/cpa-codex-custom-eval/questions.json`。插件从 CPA 加载动态库的 `.shadow` 目录定位插件根目录。更换插件版本或平台时，只要根目录不变，就会继续使用同一份题库。
 
-首次启用时，若目标文件不存在，插件会创建只含「Ciallo 问候」的题库。v0.0.2 不读取、迁移或删除旧版题库。
+首次启用时，若目标文件不存在，插件会创建只含「Ciallo 问候」的题库。从 v0.0.2 起，插件不读取、迁移或删除 v0.0.1 的题库。
 
 容器挂载或只读安装可为 CPA 进程设置环境变量 `CPA_CODEX_CUSTOM_EVAL_DATA_DIR`，指定可写的绝对目录。设置后，题库保存在该目录下的 `questions.json`。如果 CPA 从系统临时缓存加载动态库，插件无法定位安装目录，会提示设置此变量。
 
 ## 开发与打包
 
-需要 Go 1.24 或更高版本、Python 3.9 或更高版本以及适配目标平台的 C 编译器。macOS 使用 Xcode Command Line Tools，Linux 使用 GCC，Windows 使用 MinGW-w64。下列命令在项目根目录执行，Windows 可将 `python3` 换成 `py -3`。
+需要 Go 1.24 或更高版本、Python 3.9 或更高版本以及适配目标平台的 C 编译器。macOS 使用 Xcode Command Line Tools，Linux 使用 GCC，Windows x64 使用 MinGW-w64，Windows ARM64 使用 [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases)。在 Windows ARM64 上将工具链的 `bin` 目录加入 PATH，并在 PowerShell 中设置 `$env:CC = 'aarch64-w64-mingw32-clang'`。下列命令在项目根目录执行，Windows 可将 `python3` 换成 `py -3`。
 
 ```sh
 python3 scripts/release.py build
@@ -156,7 +157,7 @@ node --test scripts/login.test.cjs
 
 ## GitHub 发布流程
 
-[发布工作流](.github/workflows/release.yml) 使用五个构建目标。Linux 两种架构使用 manylinux2014，Windows x64 在 Windows 上使用 MSYS2 UCRT64 原生编译。GitHub 构建自动写入仓库地址和所有者。本地构建使用本地标识。
+[发布工作流](.github/workflows/release.yml) 使用六个构建目标。Linux 两种架构使用 manylinux2014，Windows x64 使用 MSYS2 UCRT64，Windows ARM64 在原生 ARM64 运行器上使用 LLVM-MinGW。GitHub 构建自动写入仓库地址和所有者。本地构建使用本地标识。
 
 确定 GitHub 仓库地址后，在项目根目录执行以下命令。将 `OWNER` 替换为 GitHub 用户名或组织名。本地命令生成 `registry.json` 并在 README 中写入最新版本和附件下载量徽章，默认仓库分支为 `main`。
 
@@ -164,9 +165,9 @@ node --test scripts/login.test.cjs
 python3 scripts/release.py prepare --repo OWNER/cpa-plugin-codex-custom-eval
 ```
 
-1. 在 `internal/plugin/plugin.go` 更新 `pluginVersion`，例如 `0.0.2`。页面版本、动态库和压缩包名称均从这里读取。
-2. 在 GitHub Actions 手动运行 **Build CPA plugin**，下载 `release-assets`，核对五个 ZIP 和 `checksums.txt`。手动运行仅生成工作流产物。
-3. 准备发布时，为待发布的提交推送对应版本标签，例如 `v0.0.2`。工作流检查版本、运行测试、打包并创建 [GitHub Release 草稿](https://cli.github.com/manual/gh_release_create)。核对附件和说明后，维护者在 GitHub 手动发布。
+1. 在 `internal/plugin/plugin.go` 更新 `pluginVersion`，例如 `0.0.3`。页面版本、动态库和压缩包名称均从这里读取。
+2. 在 GitHub Actions 手动运行 **Build CPA plugin**，下载 `release-assets`，核对六个 ZIP 和 `checksums.txt`。手动运行仅生成工作流产物。
+3. 准备发布时，为待发布的提交推送对应版本标签，例如 `v0.0.3`。工作流检查版本、运行测试、打包并创建 [GitHub Release 草稿](https://cli.github.com/manual/gh_release_create)。核对附件和说明后，维护者在 GitHub 手动发布。
 
 ### 接入 CPA 商店
 

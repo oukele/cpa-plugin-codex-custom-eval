@@ -13,7 +13,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 PLUGIN = "cpa-codex-custom-eval"
-TARGETS = ("darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64")
+TARGETS = ("darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64")
 EXT = {"darwin": "dylib", "linux": "so", "windows": "dll"}
 
 
@@ -137,10 +137,10 @@ def main():
     elif args.action == "source":
         source(rev)
     elif args.action == "checksums":
-        # 发布前核对五个平台，缺包或混入其他版本时终止。
+        # 发布前核对六个平台，缺包或混入其他版本时终止。
         paths = {DIST / f"{PLUGIN}_{rev}_{target}.zip" for target in TARGETS}
         if set(DIST.glob("*.zip")) != paths:
-            raise SystemExit("请核对五个平台的 ZIP 名称和版本")
+            raise SystemExit("请核对六个平台的 ZIP 名称和版本")
         checksums(paths)
     else:
         target = args.target or "_".join(subprocess.check_output(
